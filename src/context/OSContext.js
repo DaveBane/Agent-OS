@@ -1,6 +1,12 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
+import {
+  getCurrentUser,
+  getCurrentSession,
+  logout as appwriteLogout,
+  getOrCreateUserProfile,
+} from "@/lib/appwrite";
 
 const OSContext = createContext();
 
@@ -13,7 +19,70 @@ export const OSProvider = ({ children }) => {
   const [wallpaper, setWallpaper] = useState("nebula");
   const [isStartMenuOpen, setIsStartMenuOpen] = useState(false);
 
-  // Load state from localStorage on mount
+  // Auth state
+  const [user, setUser] = useState(null);
+  const [userProfile, setUserProfile] = useState(null);
+  const [isGuest, setIsGuest] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [showAuthScreen, setShowAuthScreen] = useState(false);
+
+  // Check authentication on mount
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
+  const checkAuth = async () => {
+    try {
+      setAuthLoading(true);
+      const session = await getCurrentSession();
+
+      if (session) {
+        const currentUser = await getCurrentUser();
+        if (currentUser) {
+          setUser(currentUser);
+          // Sync user profile from database
+          const profile = await getOrCreateUserProfile(currentUser);
+          setUserProfile(profile);
+        }
+      } else {
+        // No session - show auth screen
+        setShowAuthScreen(true);
+      }
+    } catch (error) {
+      console.error("Auth check failed:", error);
+      setShowAuthScreen(true);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAuthSuccess = async () => {
+    await checkAuth();
+    setShowAuthScreen(false);
+  };
+
+  const handleGuestMode = () => {
+    setIsGuest(true);
+    setShowAuthScreen(false);
+    setAuthLoading(false);
+  };
+
+  const logout = async () => {
+    try {
+      await appwriteLogout();
+      setUser(null);
+      setUserProfile(null);
+      setIsGuest(false);
+      setShowAuthScreen(true);
+      // Clear windows and reset to defaults
+      setWindows([]);
+      setActiveWindowId(null);
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
+  };
+
+  // Load desktop state from localStorage on mount
   useEffect(() => {
     const savedWallpaper = localStorage.getItem("nexus_wallpaper");
     if (savedWallpaper) setWallpaper(savedWallpaper);
@@ -153,6 +222,15 @@ export const OSProvider = ({ children }) => {
         addIcon,
         removeIcon,
         setWallpaper: setWallpaperAndSave,
+        // Auth state and methods
+        user,
+        userProfile,
+        isGuest,
+        authLoading,
+        showAuthScreen,
+        handleAuthSuccess,
+        handleGuestMode,
+        logout,
       }}
     >
       {children}
